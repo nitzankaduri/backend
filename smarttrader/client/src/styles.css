@@ -192,6 +192,12 @@ th {
   border: 1px solid var(--green);
 }
 
+.badge-neg {
+  background: rgba(239, 68, 68, 0.18);
+  color: var(--red);
+  border: 1px solid var(--red);
+}
+
 .positive {
   color: var(--green);
 }

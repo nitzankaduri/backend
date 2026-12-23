@@ -1,25 +1,27 @@
-import { useEffect, useState } from 'react';
-import { getToken, setToken, setUnauthorizedHandler } from './api/client';
+import { useEffect } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { setUnauthorizedHandler } from './api/client';
+import { logout, setAuthSuccess } from './store/authSlice';
 import { AuthPage } from './pages/AuthPage';
 import { DashboardPage } from './pages/DashboardPage';
 
 export default function App() {
-  const [authenticated, setAuthenticated] = useState(Boolean(getToken()));
+  const dispatch = useDispatch();
+  const authenticated = useSelector((s) => s.auth.authenticated);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      setAuthenticated(false);
+      dispatch(logout());
     });
-  }, []);
-
-  function handleLogout() {
-    setToken(null);
-    setAuthenticated(false);
-  }
+  }, [dispatch]);
 
   if (!authenticated) {
-    return <AuthPage onAuthenticated={() => setAuthenticated(true)} />;
+    return (
+      <AuthPage
+        onAuthenticated={(user) => dispatch(setAuthSuccess({ user }))}
+      />
+    );
   }
 
-  return <DashboardPage onLogout={handleLogout} />;
+  return <DashboardPage onLogout={() => dispatch(logout())} />;
 }

@@ -1,4 +1,5 @@
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
+const AI_BASE_URL = import.meta.env.VITE_AI_URL || 'http://localhost:8000';
 const TOKEN_KEY = 'smarttrader_token';
 
 let onUnauthorized = null;
@@ -50,6 +51,19 @@ export async function apiRequest(path, options = {}) {
   return body;
 }
 
+async function aiRequest(path, payload) {
+  const response = await fetch(`${AI_BASE_URL}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(body.detail || `AI request failed (${response.status})`);
+  }
+  return body;
+}
+
 export const api = {
   login: (payload) => apiRequest('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
   register: (payload) => apiRequest('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
@@ -70,4 +84,11 @@ export const api = {
     apiRequest('/api/watchlists', { method: 'POST', body: JSON.stringify(payload) }),
   getAiBrief: (portfolioId) =>
     apiRequest(`/api/ai/portfolio-brief?portfolioId=${encodeURIComponent(portfolioId)}`),
+  getMarketHistory: (symbol) =>
+    apiRequest(`/api/market/history?symbol=${encodeURIComponent(symbol)}`),
+  getNews: (symbol) =>
+    apiRequest(symbol ? `/api/news?symbol=${encodeURIComponent(symbol)}` : '/api/news'),
+  classifyRiskProfile: (payload) => aiRequest('/risk-profile/classify', payload),
+  optimizePortfolio: (payload) => aiRequest('/portfolio/optimize', payload),
+  assistantChat: (payload) => aiRequest('/assistant/chat', payload),
 };

@@ -28,6 +28,14 @@ const userSchema = new mongoose.Schema(
       default: 'moderate',
       trim: true,
     },
+    twoFactorEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    twoFactorSecret: {
+      type: String,
+      default: null,
+    },
   },
   { timestamps: true }
 );

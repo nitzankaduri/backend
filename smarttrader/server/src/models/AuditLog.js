@@ -10,7 +10,7 @@ const auditLogSchema = new mongoose.Schema(
     },
     action: {
       type: String,
-      enum: ['register', 'login', 'order_executed', 'watchlist_changed'],
+      enum: ['register', 'login', 'order_executed', 'watchlist_changed', '2fa_enabled'],
       required: true,
     },
     targetType: {

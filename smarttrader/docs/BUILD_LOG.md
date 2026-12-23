@@ -297,3 +297,30 @@
 ### Trade-offs ונקודות כשל
 - קריאות השאלון, האופטימיזציה והצ'אט פונות ישירות ל-`VITE_AI_URL` (בפרודקשן מומלץ להעביר את כולן דרך Express כ-API Gateway אחיד עם CORS ו-Auth).
 - גודל ה-bundle הממוזער הוא ~799 kB (עקב Recharts + Lightweight Charts + Socket.io) וניתן להקטין אותו בהמשך באמצעות code-splitting.
+
+---
+
+## שלב S12 — סגירת קצוות לפני הגנה: 2FA (TOTP), בדיקת עקביות והרצת בדיקות מלאה
+
+### קבצים שנוצרו / עודכנו
+- נוצרו: `server/src/utils/totp.js`, `server/tests/twoFactor.test.js`.
+- עודכנו: `server/src/models/User.js`, `server/src/models/AuditLog.js`, `server/src/controllers/authController.js`, `server/src/routes/authRoutes.js`, `docs/DEFENSE_NOTES.md`, `docs/BUILD_LOG.md`.
+
+### מה נבנה ולמה
+1. **אימות דו-שלבי (2FA / TOTP לפי RFC 6238)**:
+   - מומש ב-`server/src/utils/totp.js` בעזרת מודול `crypto` המובנה של Node.js בלבד (ללא תלות חיצונית נוספת): יצירת סוד Base32 (`generateSecret`), הפקת קוד חד-פעמי בן 6 ספרות לחלון של 30 שניות (`generateTotp`), אימות עם סבילות סטיית שעון של ±1 חלון (`verifyTotp`), ובניית URI סטנדרטי לאפליקציות Authenticator (`buildOtpAuthUri`).
+   - נוספו שני נתיבים מוגנים ב-`auth`:
+     - `POST /api/auth/2fa/setup` — מייצר סוד חדש, שומר ב-`user.twoFactorSecret` (מבלי להפעיל עדיין `twoFactorEnabled`) ומחזיר `{ secret, otpauthUrl }`.
+     - `POST /api/auth/2fa/verify` — מאמת קוד מהמשתמש, מפעיל `twoFactorEnabled = true`, מתעד `2fa_enabled` ב-`AuditLog`, ומחזיר משתמש ללא `twoFactorSecret`.
+   - ב-`POST /api/auth/login`: אם למשתמש הופעל 2FA, נדרש `totpCode` תקף (אחרת `401 Unauthorized`). משתמשים ללא 2FA וכל הטסטים הקיימים ממשיכים לעבוד ללא שינוי.
+2. **בדיקת עקביות לתיעוד**:
+   - עודכן `docs/DEFENSE_NOTES.md` (25 שורות) כך שישקף במדויק את מימוש ה-2FA ואת העובדה ש-`pytest` מורץ ועובר על כל 6 ה-endpoints של `ai-service`, ושאין אף נתיב שבור.
+
+### אימות סופי שהורץ בפועל על כל המערכת
+- **`smarttrader/server/` (`npm test` — Jest + Supertest)**: **7 test suites passed, 21/21 tests passed** ב-`1.322s` (`twoFactor.test.js`, `marketAlerts.test.js`, `authOwnership.test.js`, `aiBrief.test.js`, `analytics.test.js`, `orders.test.js`, `positions.test.js`).
+- **`smarttrader/ai-service/` (`PYTHONPATH=. .venv/bin/pytest -v`)**: **7/7 tests passed** ב-`1.30s` (`test_health`, `test_sentiment_analyze`, `test_forecast_walk_forward_and_backtest`, `test_anomalies_detect_isolation_forest`, `test_portfolio_optimize_markowitz`, `test_risk_profile_classify`, `test_assistant_chat_rag_and_disclaimer`).
+- **`smarttrader/client/` (`npm run build` — Vite v6.4.6)**: **506 modules transformed, built in 1.26s, 0 errors**.
+
+### Trade-offs ונקודות כשל
+- `twoFactorSecret` נשמר כרגע כשדה מחרוזת במסמך `User` (אם כי מוסר מכל תשובת API); בסביבת ייצור מומלץ להצפין אותו במנוחה (AES-256-GCM עם מפתח KMS) ולהוסיף recovery codes למקרה של אובדן מכשיר.
+

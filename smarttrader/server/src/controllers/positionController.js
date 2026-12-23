@@ -1,4 +1,24 @@
+const Portfolio = require('../models/Portfolio');
 const positionService = require('../services/positionService');
+
+async function verifyPortfolioOwnership(portfolioId, user) {
+  const portfolio = await Portfolio.findById(portfolioId);
+  if (!portfolio) {
+    return {
+      status: 404,
+      body: { error: 'Not Found', message: 'Portfolio not found' },
+    };
+  }
+
+  if (user.role !== 'admin' && String(portfolio.userId) !== String(user.id)) {
+    return {
+      status: 403,
+      body: { error: 'Forbidden', message: 'You do not own this portfolio' },
+    };
+  }
+
+  return { ok: true, portfolio };
+}
 
 async function createPosition(req, res, next) {
   try {
@@ -17,6 +37,11 @@ async function createPosition(req, res, next) {
         error: 'Bad Request',
         message: 'Invalid position payload: portfolioId, symbol, quantity > 0, and avgBuyPrice >= 0 are required',
       });
+    }
+
+    const access = await verifyPortfolioOwnership(portfolioId, req.user);
+    if (!access.ok) {
+      return res.status(access.status).json(access.body);
     }
 
     const position = await positionService.createPosition({
@@ -42,6 +67,11 @@ async function getPositions(req, res, next) {
         error: 'Bad Request',
         message: 'portfolioId query parameter is required',
       });
+    }
+
+    const access = await verifyPortfolioOwnership(portfolioId, req.user);
+    if (!access.ok) {
+      return res.status(access.status).json(access.body);
     }
 
     const positions = await positionService.getPositionsByPortfolio(portfolioId);

@@ -1,4 +1,6 @@
 const express = require('express');
+const authRoutes = require('./routes/authRoutes');
+const portfolioRoutes = require('./routes/portfolioRoutes');
 const positionRoutes = require('./routes/positionRoutes');
 const errorHandler = require('./middlewares/errorHandler');
 
@@ -10,6 +12,8 @@ app.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok' });
 });
 
+app.use('/api/auth', authRoutes);
+app.use('/api/portfolios', portfolioRoutes);
 app.use('/api', positionRoutes);
 
 app.use(errorHandler);

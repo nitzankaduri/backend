@@ -3,6 +3,8 @@ const authRoutes = require('./routes/authRoutes');
 const portfolioRoutes = require('./routes/portfolioRoutes');
 const positionRoutes = require('./routes/positionRoutes');
 const orderRoutes = require('./routes/orderRoutes');
+const watchlistRoutes = require('./routes/watchlistRoutes');
+const analyticsRoutes = require('./routes/analyticsRoutes');
 const errorHandler = require('./middlewares/errorHandler');
 
 const app = express();
@@ -15,6 +17,8 @@ app.get('/health', (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/portfolios', portfolioRoutes);
+app.use('/api/watchlists', watchlistRoutes);
+app.use('/api/analytics', analyticsRoutes);
 app.use('/api', positionRoutes);
 app.use('/api', orderRoutes);
 

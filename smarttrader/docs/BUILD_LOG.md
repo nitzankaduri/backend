@@ -1,15 +1,299 @@
-# SmartTrader Build Log
+# יומן בנייה וארכיטקטורה — SmartTrader (S1–S11)
 
-| Stage | Files Changed | Reason | Trade-off / Failure Point | Verification |
-| :--- | :--- | :--- | :--- | :--- |
-| S1 | `docs/ARCHITECTURE.md`, `server/src/config/db.js`, `server/src/middlewares/errorHandler.js`, `server/src/app.js`, initial `Position`/`Holding` model & folder skeleton | Bootstrapped SmartTrader under `smarttrader/` with MongoDB Atlas (`MONGO_URI`), minimal Express app (`GET /health`), centralized `11000` → `409 Conflict` mapping, and architecture mapping of 8 collections across Express, FastAPI, and React. | No runtime DB connection test without live `MONGO_URI`; folder skeleton keeps `sockets/`, `jobs/`, `store/` empty until later stages. | Verified syntax via `node --check` on all 4 core server files; committed and pushed (`7584096`). |
-| S2 | `server/src/models/Position.js`, `server/src/services/positionService.js`, `server/src/controllers/positionController.js`, `server/src/routes/positionRoutes.js`, `server/src/app.js`, `server/tests/positions.test.js` | Aligned `Position` model (`openedAt`, unique `{ portfolioId, symbol }`) and added layered `POST/GET /api/positions` with basic validation and `11000` → `409` mapping. | `positions.test.js` mocks `Position.create` instead of a live MongoDB index; Jest was first executed in S3 once `package.json` was installed. | Syntax checked all 6 JS files via Node `vm.Script` (`ALL 6 FILES SYNTAX OK`); later verified via Jest in S3–S8 (`7584096`). |
-| S3 | Created: `.gitignore`, `server/package.json`, `server/src/models/User.js`, `server/src/models/Portfolio.js`, `server/src/middlewares/auth.js`, `server/src/controllers/authController.js`, `server/src/routes/authRoutes.js`, `server/src/controllers/portfolioController.js`, `server/src/routes/portfolioRoutes.js`, `server/tests/authOwnership.test.js`. Updated: `server/src/controllers/positionController.js`, `server/src/routes/positionRoutes.js`, `server/src/app.js`, `server/tests/positions.test.js`. | Added Users, Portfolios, JWT auth (`jsonwebtoken`), password hashing (`bcryptjs`), and portfolio ownership enforcement. `auth` returns `401 Unauthorized` when identity is missing/invalid; `positionController` returns `403 Forbidden` when an authenticated user accesses another user's portfolio (or `404` if missing), while `admin` can bypass ownership. Registering a user automatically creates a default `Main Portfolio` ($100,000) so traders can open positions immediately without an extra onboarding call. | Storing `passwordHash` (salted bcrypt hash) prevents plaintext credential leaks if the DB is compromised, and `sanitizeUser` strips `passwordHash` from API responses. Still missing: refresh tokens, token revocation/logout blacklist, rate limiting, and 2FA. Tests mock Mongoose models in memory rather than running against a live MongoDB Atlas cluster. | Executed `npm test` (Jest + Supertest): **2 test suites passed, 5/5 tests passed** (`3bdba68`). |
-| S4 | Created: `server/src/models/Order.js`, `server/src/models/Transaction.js`, `server/src/services/orderService.js`, `server/src/controllers/orderController.js`, `server/src/routes/orderRoutes.js`, `server/tests/orders.test.js`. Updated: `server/src/app.js`, `docs/BUILD_LOG.md`. | Added `Order` and `Transaction` models, `executeOrder` (buy/sell balance checks, weighted average entry price, basic `realizedPnl`), and auth+ownership-protected `POST /api/orders`, `GET /api/orders`, `GET /api/transactions`. `Transaction` is the immutable source of truth for realized PnL and audit history (whereas `Position` only holds current mutable quantity/avgBuyPrice). `Idempotency-Key` header paired with a sparse unique `{ portfolioId, idempotencyKey }` index lets `orderService` detect retries and return `200` replay without double-deducting cash or duplicating positions. | Orders currently simulate immediate fill at the provided `price` (suitable for `market` simulation, whereas real `limit`/`stop` orders need a pending order book / price-trigger engine). Writes across `Portfolio`, `Position`, `Order`, and `Transaction` are not yet wrapped in a MongoDB multi-document transaction (`session.withTransaction`), so a mid-flight DB failure could leave partial state. | Executed `npm test` (Jest + Supertest): **3 test suites passed, 8/8 tests passed** (`9ec51db`). |
-| S5 | Created: `server/src/models/Watchlist.js`, `server/src/services/analyticsService.js`, `server/src/controllers/watchlistController.js`, `server/src/routes/watchlistRoutes.js`, `server/src/controllers/analyticsController.js`, `server/src/routes/analyticsRoutes.js`, `server/src/sockets/priceSocket.js`, `server/src/jobs/alertJob.js`, `server/tests/analytics.test.js`. Updated: `server/src/app.js`, `docs/BUILD_LOG.md`. | Added `Watchlist` CRUD (`/api/watchlists`, auth + ownership), analytics endpoints (`/api/analytics/summary`, `/api/analytics/pnl`, auth + ownership), and minimal Socket/Job stubs. **Summary pipeline (`Portfolio.aggregate`)**: `$match` → `$lookup` (`positions`) → `$addFields` (`$map`, `$sum`, `$add`) → `$project` (`exposurePct`). **PnL pipeline (`Transaction.aggregate`)**: `$match` → `$facet` (`totals` + `monthly` buy/sell volume). | `holdingsValue` and `exposurePct` currently rely on `avgBuyPrice` because live market prices are not yet ingested, so true unrealized PnL requires a live price feed. `priceSocket.js` emits mock ticks and `alertJob.js` is an unscheduled check function; `analytics.test.js` mocks `.aggregate()`. | Executed `npm test` (Jest + Supertest): **4 test suites passed, 12/12 tests passed** (`a995e55`). |
-| S6 | Created: `ai-service/requirements.txt`, `ai-service/main.py`, `server/src/services/aiClient.js`, `server/src/controllers/aiController.js`, `server/src/routes/aiRoutes.js`, `server/tests/aiBrief.test.js`. Updated: `server/src/app.js`, `docs/BUILD_LOG.md`. | Built Python FastAPI microservice (`GET /health`, `POST /predict-signal`, `POST /anomaly-check`, `POST /explain-portfolio`) and wired `GET /api/ai/portfolio-brief` (auth + ownership) through `aiClient.js` with 2500ms timeout and explicit degraded fallback (`{ source: 'fallback', degraded: true, disclaimer }`). Added Buy & Hold baseline comparison, model limitations, and fixed non-financial-advice disclaimer. | Heuristic moving-average and z-score models are intentionally simple and explainable; `ai-service` was syntax-checked (`py_compile`) but not run via live `pytest` (Python FastAPI deps not installed locally). | Executed `npm test`: **5 test suites passed, 16/16 tests passed**; verified `ai-service/main.py` via `python3 -m py_compile` (`e63f109`). |
-| S7 | Created: `client/package.json`, `client/package-lock.json`, `client/vite.config.js`, `client/index.html`, `client/src/styles.css`, `client/src/api/client.js`, `client/src/pages/AuthPage.jsx`, `client/src/pages/DashboardPage.jsx`, `client/src/components/PositionsTable.jsx`, `client/src/components/PerformanceChart.jsx`, `client/src/components/OrderTicket.jsx`, `client/src/components/WatchlistPanel.jsx`, `client/src/components/AiBriefCard.jsx`, `client/src/App.jsx`, `client/src/main.jsx`. Updated: `docs/BUILD_LOG.md`. | Built high-contrast Dark Mode React SPA: API layer attaching Bearer JWT and auto-logging out on `401`; `AuthPage`, `DashboardPage` (KPI cards, Recharts monthly chart, `PositionsTable`), `OrderTicket` (UUID `Idempotency-Key` reused on unchanged retries, rotated on edit/success), `WatchlistPanel`, and `AiBriefCard` (`Fallback`/`AI Live` badge + disclaimer). | JWT stored in `localStorage` instead of `HttpOnly` cookies; local React state rather than Redux Toolkit; no live Socket.io feed yet; 553 kB minified JS chunk (Recharts without code-splitting). | Executed `npm run build` in `smarttrader/client/`: **Vite v6.4.6 built 451 modules in 721ms with 0 errors** (`984d39c`). |
-| S8 | Created: `server/src/models/AuditLog.js`, `server/.env.example`, `ai-service/.env.example`, `docker-compose.yml`, `docs/DEFENSE_NOTES.md`. Updated: `server/src/controllers/authController.js`, `server/src/services/orderService.js`, `server/src/controllers/watchlistController.js`, `docs/BUILD_LOG.md`. | Added `AuditLog` model with `AuditLog.record()` logging sensitive actions (`register`, `login`, `order_executed`, `watchlist_changed`), environment templates (`.env.example` without real secrets), minimal `docker-compose.yml` for `ai-service`, `server`, and `client` with healthchecks, and concise 25-line `DEFENSE_NOTES.md` covering 6 key defense questions with code references. | `AuditLog.record()` skips writes when `mongoose.connection.readyState !== 1` so disconnected unit tests do not hang; `docker-compose.yml` was not executed with `docker compose up` in this environment (requires valid `MONGO_URI` and Docker daemon). | Executed `npm test` in `smarttrader/server/`: **5 test suites passed, 16/16 tests passed** after wiring `AuditLog`; verified `docs/DEFENSE_NOTES.md` length (25 lines ≤ 40). |
-| S9 | Created: `server/src/models/PriceHistory.js`, `server/src/models/News.js`, `server/src/server.js`, `server/src/controllers/marketController.js`, `server/src/routes/marketRoutes.js`, `server/tests/marketAlerts.test.js`. Updated: `server/package.json`, `server/package-lock.json`, `server/src/models/Watchlist.js`, `server/src/controllers/watchlistController.js`, `server/src/sockets/priceSocket.js`, `server/src/jobs/alertJob.js`, `server/src/app.js`, `docs/BUILD_LOG.md`. | Added `PriceHistory` as a MongoDB Time Series Collection (`collection: 'priceHistory'`, `timeseries: { timeField: 'timestamp', metaField: 'symbol', granularity: 'hours' }`), `News` model with sentiment (`sentimentLabel`, `sentimentScore`), and extended `Watchlist` symbols with `abnormalMovePct` and `status` (`active`/`triggered`/`paused`). Wired real `socket.io` in `priceSocket.js` and `node-cron` in `alertJob.js` into `src/server.js` HTTP server: `priceSocket` streams simulated OHLCV ticks for symbols tracked in `Watchlist`/`Position` and persists samples to `priceHistory`, while `alertJob` runs on `ALERT_CRON` (default `* * * * *`) to evaluate `targetHigh`/`targetLow`/`abnormalMovePct`, update `triggeredAt`/`status`, and emit `alert:triggered` over Socket.io. Exposed `GET /api/market/history?symbol=...` and `GET /api/news?symbol=...`. | Market stream uses simulated random-walk prices (paper market) rather than an external market data feed; `priceSocket` and `alertJob` persist/query MongoDB only when connected (`readyState === 1`), and `marketAlerts.test.js` verifies Time Series schema options, routes, and `checkPriceAlerts` with Mongoose spies rather than a live MongoDB Atlas cluster. | Executed `npm test` in `smarttrader/server/`: **6 test suites passed, 20/20 tests passed** (`tests/marketAlerts.test.js` verifying Time Series config, `/api/market/history`, `/api/news`, and `checkPriceAlerts` + Socket.io emission; plus all S2–S8 tests). |
-| S10 | Created: `ai-service/services/__init__.py`, `ai-service/services/sentiment.py`, `ai-service/services/forecasting.py`, `ai-service/services/anomalies.py`, `ai-service/services/portfolio_opt.py`, `ai-service/services/risk_profile.py`, `ai-service/services/assistant.py`, `ai-service/tests/test_ai_endpoints.py`. Updated: `ai-service/requirements.txt`, `ai-service/main.py`, `docs/BUILD_LOG.md`. | Implemented all 6 PRD AI/ML/LLM endpoints modularly under `ai-service/services/`: (1) `POST /sentiment/analyze` (ProsusAI/FinBERT with explicit local financial-lexicon fallback); (2) `POST /forecast` (`XGBClassifier` with expanding-window **walk-forward validation** training strictly on `X[:idx]` and predicting `X[idx]`, fee-adjusted backtesting deducting `turnover * fee_rate`, Buy & Hold comparison, annualized **Sharpe ratio** `mean/std * sqrt(252)`, **directional accuracy** `correct / eval_steps`, and explicit `limitations`); (3) `POST /anomalies/detect` (scikit-learn `IsolationForest` with human-readable explanations and `precision`/`recall` via `sklearn.metrics` on provided labels or a deterministic synthetic benchmark); (4) `POST /portfolio/optimize` (Markowitz `max_sharpe`/`min_variance` via `scipy.optimize.minimize` SLSQP + correlation clustering); (5) `POST /risk-profile/classify` (questionnaire scorer → `conservative`/`moderate`/`aggressive`); (6) `POST /assistant/chat` (grounded RAG over portfolio + news + glossary with fixed non-financial-advice disclaimer). | Local fallbacks: FinBERT falls back to `local-financial-lexicon` unless `ENABLE_FINBERT=true` with `transformers`/`torch` installed; forecasting falls back to `GradientBoostingClassifier` if `xgboost` is unavailable; RAG assistant uses deterministic lexical retrieval without an external paid LLM API so responses never hallucinate portfolio numbers. | Executed `PYTHONPATH=. .venv/bin/pytest -v` in `smarttrader/ai-service/`: **7/7 tests passed** (`test_health`, `test_sentiment_analyze`, `test_forecast_walk_forward_and_backtest`, `test_anomalies_detect_isolation_forest`, `test_portfolio_optimize_markowitz`, `test_risk_profile_classify`, `test_assistant_chat_rag_and_disclaimer`). |
-| S11 | Created: `client/src/store/index.js`, `client/src/store/authSlice.js`, `client/src/store/portfoliosSlice.js`, `client/src/store/marketSlice.js`, `client/src/store/watchlistsSlice.js`, `client/src/store/newsSlice.js`, `client/src/api/socket.js`, `client/src/components/CandlestickChart.jsx`, `client/src/components/RiskProfileQuiz.jsx`, `client/src/components/OptimizationCard.jsx`, `client/src/components/NewsCenter.jsx`, `client/src/components/AssistantChat.jsx`, `client/src/components/TaxSummaryCard.jsx`. Updated: `client/package.json`, `client/package-lock.json`, `client/src/api/client.js`, `client/src/styles.css`, `client/src/main.jsx`, `client/src/App.jsx`, `client/src/pages/DashboardPage.jsx`, `docs/BUILD_LOG.md`. | **Redux Toolkit**: Configured central store (`src/store/index.js`) mounted via `<Provider>` in `main.jsx` with 5 slices (`auth`, `portfolios`, `market`, `watchlists`, `news`) and `socket.io-client` (`src/api/socket.js`) dispatching live `price:update` ticks and dismissible real-time `alert:triggered` banners. **New UI Components**: `CandlestickChart` (TradingView Lightweight Charts v4.2.3 OHLC candlesticks + 5-period SMA line from `/api/market/history`), `RiskProfileQuiz`, `OptimizationCard` (Markowitz weights + correlation clusters), `NewsCenter` (sentiment badges), `AssistantChat` (grounded RAG chat), and `TaxSummaryCard` (portfolio cash comparison + realized/unrealized PnL & fees). **Disclaimer**: Both `AssistantChat` and `AiBriefCard` render a permanently visible non-financial-advice legal disclaimer footer. | AI quiz/optimization/chat call `VITE_AI_URL` directly (CORS/proxy should be fronted by Express in production); single JS bundle is 799 kB minified (Recharts + Lightweight Charts + Socket.io without route-level code splitting). | Executed `npm run build` in `smarttrader/client/`: **Vite v6.4.6 built 506 modules in 847ms with 0 errors**. |
+מסמך זה מתעד בצורה מדויקת את כל שלבי הפיתוח של מערכת **SmartTrader**, את ההחלטות ההנדסיות מאחורי כל שכבה, את נקודות הכשל וה-trade-offs, ואת הבדיקות שהורצו בפועל על הדיסק.
+
+---
+
+## שלב S1 — תשתית בסיסית, MongoDB Atlas ומבנה ארכיטקטוני
+**קומיט:** `7584096`
+
+### קבצים שנוצרו
+- `smarttrader/docs/ARCHITECTURE.md`
+- `smarttrader/server/src/config/db.js`
+- `smarttrader/server/src/middlewares/errorHandler.js`
+- `smarttrader/server/src/app.js`
+- שלד התיקיות: `server/src/{config,models,middlewares,services,controllers,routes,sockets,jobs}`, `server/tests/`, `ai-service/`, `client/src/{api,components,pages,store}`.
+
+### מה נבנה ולמה
+1. **בחירת MongoDB Atlas + Mongoose (`db.js`)**: החיבור מתבצע דרך משתנה הסביבה `MONGO_URI` בלבד (ללא סיסמאות בקוד). אם `MONGO_URI` חסר או שהחיבור נכשל, נרשם לוג שגיאה ברור והשגיאה נזרקת כדי שהשרת לא יעלה במצב "חצי עובד".
+2. **טיפול שגיאות מרוכז (`errorHandler.js`)**: Express middleware שמחובר **בסוף** שרשרת ה-middlewares ב-`app.js`. כאשר MongoDB זורקת שגיאת כפילות אינדקס (`err.code === 11000`), ה-middleware ממפה אותה אוטומטית לתשובת HTTP **`409 Conflict`** עם פרטי השדות הכפולים (`err.keyValue`), במקום להחזיר `500 Internal Server Error` לא ברור.
+3. **הפרדה ל-3 שירותים (`ARCHITECTURE.md`)**:
+   - `server/` (Node.js + Express + Mongoose) — ליבת ה-REST, אבטחה, עסקאות, Socket.io ו-Cron.
+   - `ai-service/` (Python + FastAPI) — מיקרו-שירות מבודד ל-ML/NLP/אופטימיזציה כדי לא לחסום את ה-Event Loop של Node.js.
+   - `client/` (React + Vite) — ממשק משתמש נפרד המתקשר דרך HTTP ו-WebSockets.
+
+### אימות שבוצע
+- הרצת `node --check` על כל 4 קבצי הבסיס בשרת — עבר ללא שגיאות תחביר.
+
+### Trade-offs ונקודות כשל
+- בשלב זה לא בוצע חיבור חי ל-Atlas אלא אימות קוד ותשתית בלבד.
+
+---
+
+## שלב S2 — מודל `Position` ושכבות REST ראשונות
+**קומיט:** `7584096`
+
+### קבצים שנוצרו / עודכנו
+- `smarttrader/server/src/models/Position.js`
+- `smarttrader/server/src/services/positionService.js`
+- `smarttrader/server/src/controllers/positionController.js`
+- `smarttrader/server/src/routes/positionRoutes.js`
+- `smarttrader/server/src/app.js`
+- `smarttrader/server/tests/positions.test.js`
+
+### מה נבנה ולמה
+1. **אינדקס ייחודי משולב (`Position.js`)**: הוגדר `positionSchema.index({ portfolioId: 1, symbol: 1 }, { unique: true })`. הסיבה: באותו תיק השקעות (`portfolioId`) אסור שיהיו שתי שורות נפרדות לאותה מניה (`symbol`) — קנייה נוספת של אותה מניה צריכה לעדכן את הכמות ואת מחיר הכניסה הממוצע, לא לשכפל רשומה. האינדקס אוכף זאת ברמת בסיס הנתונים עצמו.
+2. **הפרדת שכבות (`routes` → `controllers` → `services` → `models`)**:
+   - `positionRoutes.js`: מגדיר רק נתיבים (`POST /api/positions`, `GET /api/positions`).
+   - `positionController.js`: מטפל רק ב-HTTP (קריאת `req.body`/`req.query`, ולידציה בסיסית של `quantity > 0` ו-`avgBuyPrice >= 0`, והחזרת `201`/`200`/`400`).
+   - `positionService.js`: מחזיק את הגישה ל-DB (`createPosition`, `getPositionsByPortfolio`).
+3. **זרימת שגיאות**: כל שגיאת DB (כולל `11000`) מועברת דרך `next(err)` אל `errorHandler.js` ומתורגמת ל-`409 Conflict`.
+
+### אימות שבוצע
+- בשלב זה בוצעה בדיקת תחביר דרך Node `vm.Script` (`ALL 6 FILES SYNTAX OK`). הרצת Jest עצמה בוצעה החל משלב S3 לאחר התקנת `package.json`.
+
+### Trade-offs ונקודות כשל
+- הטסט `positions.test.js` מדמה את `Position.create` בזיכרון (mock) כדי לבדוק את שרשרת Express (`controller` → `service` → `errorHandler` → `409`), ולא מריץ מול MongoDB Atlas חי.
+
+---
+
+## שלב S3 — משתמשים (`User`), תיקים (`Portfolio`), אימות JWT ואכיפת Ownership
+**קומיט:** `3bdba68`
+
+### קבצים שנוצרו / עודכנו
+- נוצרו: `.gitignore`, `server/package.json`, `server/src/models/User.js`, `server/src/models/Portfolio.js`, `server/src/middlewares/auth.js`, `server/src/controllers/authController.js`, `server/src/routes/authRoutes.js`, `server/src/controllers/portfolioController.js`, `server/src/routes/portfolioRoutes.js`, `server/tests/authOwnership.test.js`.
+- עודכנו: `server/src/controllers/positionController.js`, `server/src/routes/positionRoutes.js`, `server/src/app.js`, `server/tests/positions.test.js`.
+
+### מה נבנה ולמה
+1. **הצפנת סיסמאות עם `bcryptjs` (`User.js`, `authController.js`)**: לעולם לא שומרים סיסמה גלויה ב-DB. בעת הרשמה הסיסמה מוצפנת עם salt (`bcrypt.hash(password, 10)`) ונשמרת בשדה `passwordHash`. בנוסף, הפונקציה `sanitizeUser` מסירה את `passwordHash` מכל תשובת API כדי למנוע דליפה ללקוח.
+2. **יצירת תיק ברירת מחדל אוטומטית בהרשמה**: ב-`POST /api/auth/register` נוצר אוטומטית `Main Portfolio` עם `cashBalance: 100000`. הסיבה: חוויית onboarding חלקה — משתמש חדש יכול מיד לבצע פקודות קנייה בסימולציה בלי צורך בקריאת API נוספת ליצירת תיק ראשון.
+3. **ההבדל בין `401 Unauthorized` ל-`403 Forbidden`**:
+   - **`401` (`auth.js`)**: אין זהות תקינה — חסר Header `Authorization: Bearer <token>`, הטוקן מזויף או פג תוקף.
+   - **`403` (`positionController.js`)**: המשתמש **מזוהה** (יש לו JWT תקין), אבל ניסה לגשת או ליצור פוזיציה ב-`portfolioId` ששייך למשתמש אחר (`portfolio.userId !== req.user.id`).
+   - **`404`**: התיק כלל אינו קיים.
+   - משתמש עם `role === 'admin'` מורשה לעקוף בדיקת בעלות לצורכי ניהול ובקרה.
+
+### אימות שבוצע
+- הורץ `npm test` ב-`smarttrader/server/`: **2 test suites, 5/5 tests passed**:
+  - `authOwnership.test.js`: חסימת `GET /api/positions` ללא טוקן (`401`), חסימת משתמש B שניסה `GET` ו-`POST` על תיק של משתמש A (`403`), והרשמה + התחברות תקינות עם יצירת `Main Portfolio` וללא חשיפת `passwordHash`.
+  - `positions.test.js`: יצירה תקינה (`201`) וכפילות (`409`) עם JWT תקין.
+
+### Trade-offs ונקודות כשל
+- אין עדיין Refresh Tokens, מנגנון ביטול טוקנים (token revocation/blacklist), Rate Limiting או 2FA.
+
+---
+
+## שלב S4 — פקודות (`Order`), עסקאות (`Transaction`) ו-Idempotency
+**קומיט:** `9ec51db`
+
+### קבצים שנוצרו / עודכנו
+- נוצרו: `server/src/models/Order.js`, `server/src/models/Transaction.js`, `server/src/services/orderService.js`, `server/src/controllers/orderController.js`, `server/src/routes/orderRoutes.js`, `server/tests/orders.test.js`.
+- עודכנו: `server/src/app.js`.
+
+### מה נבנה ולמה
+1. **למה `Transaction` היא מקור האמת ל-PnL ולא `Position`**:
+   - `Position` שומר רק את **המצב הנוכחי המשתנה** (כמות נוכחית ומחיר כניסה ממוצע משוקלל). ברגע שמוכרים חלק מהפוזיציה או את כולה, ההיסטוריה נעלמת ממנו.
+   - `Transaction` הוא **יומן בלתי-משתנה (Immutable Ledger)** שמתעד כל ביצוע קנייה/מכירה עם `price`, `fee`, `executedAt` ו-`realizedPnl` (שמחושב במכירה לפי `(price - avgBuyPrice) * quantity - fee`). לכן כל דוח רווח/הפסד ממומש ומיסוי חייב להישען על `Transaction`.
+2. **איך עובד `Idempotency-Key` למניעת חיוב כפול**:
+   - ברשתות אמיתיות, לחיצה כפולה או retry אחרי timeout עלולים לשלוח את אותה פקודת קנייה פעמיים ולהכפיל את ההורדה מהמזומן.
+   - במודל `Order.js` הוגדר אינדקס `{ portfolioId: 1, idempotencyKey: 1 }` עם `{ unique: true, sparse: true }`.
+   - ב-`orderService.executeOrder`, אם הגיע Header בשם `Idempotency-Key`, השרת בודק קודם אם כבר קיים `Order` עם אותו צמד `(portfolioId, idempotencyKey)`. אם כן — הוא מחזיר מיד **`200`** עם `{ idempotentReplay: true, order }` **מבלי לגעת שוב ביתרת המזומן או בפוזיציה**.
+3. **לוגיקת `buy` ו-`sell`**:
+   - ב-`buy`: בדיקה ש-`cashBalance >= quantity * price + fee`, הפחתת יתרה, וחישוב ממוצע כניסה משוקלל אם הפוזיציה כבר קיימת.
+   - ב-`sell`: בדיקה שיש מספיק `quantity` בפוזיציה (אחרת `400`), חישוב `realizedPnl`, הפחתת כמות, וזיכוי מזומן (`quantity * price - fee`).
+
+### אימות שבוצע
+- הורץ `npm test`: **3 test suites, 8/8 tests passed** (`orders.test.js` אימת: קנייה תקינה שמעדכנת `Position` + `cashBalance` + `Transaction`, שליחה חוזרת עם אותו `Idempotency-Key` שמחזירה `200` בלי להכפיל יתרה או פוזיציה, ומכירה מעבר לכמות הקיימת שנדחית ב-`400`).
+
+### Trade-offs ונקודות כשל
+- פקודות `limit` ו-`stop` מדמות כרגע מילוי מיידי במחיר שנשלח (כמו `market`), ללא ספר פקודות ממתינות (pending order book).
+- העדכונים על `Portfolio`, `Position`, `Order` ו-`Transaction` אינם עטופים עדיין ב-MongoDB multi-document transaction (`session.withTransaction`), כך שכשל באמצע הריצה עלול להשאיר מצב חלקי עד שיעברו לעבוד מול Replica Set עם sessions.
+
+---
+
+## שלב S5 — רשימות מעקב (`Watchlist`), Aggregation Pipelines ושלדי Socket/Job
+**קומיט:** `a995e55`
+
+### קבצים שנוצרו / עודכנו
+- נוצרו: `server/src/models/Watchlist.js`, `server/src/services/analyticsService.js`, `server/src/controllers/watchlistController.js`, `server/src/routes/watchlistRoutes.js`, `server/src/controllers/analyticsController.js`, `server/src/routes/analyticsRoutes.js`, `server/src/sockets/priceSocket.js`, `server/src/jobs/alertJob.js`, `server/tests/analytics.test.js`.
+- עודכנו: `server/src/app.js`.
+
+### מה נבנה ולמה
+1. **CRUD ל-`Watchlists` (`/api/watchlists`)**: כל פעולות היצירה/שליפה/עדכון/מחיקה מוגנות ב-`auth` ובבדיקת בעלות (`404`/`403`, למעט `admin`).
+2. **הסבר שלב-אחר-שלב על שני ה-Aggregation Pipelines (`analyticsService.js`)**:
+   - **Pipeline 1 — `getPortfolioSummary` (על `Portfolio` + `positions`)**:
+     1. `$match`: מסנן את התיק המבוקש לפי `_id`.
+     2. `$lookup`: מחבר את קולקציית `positions` לפי `portfolioId`.
+     3. `$addFields` (`$map`): מחשב לכל פוזיציה `value = quantity * avgBuyPrice`.
+     4. `$addFields` (`$sum` ו-`$add`): מחשב `holdingsValue` (סכום הפוזיציות) ו-`totalValue = cashBalance + holdingsValue`.
+     5. `$project`: מחשב לכל מניה `exposurePct = round((value / totalValue) * 100, 2)` עם הגנת `$cond` נגד חלוקה באפס.
+   - **Pipeline 2 — `getPnlReport` (על `Transaction`)**:
+     1. `$match`: מסנן עסקאות לפי `portfolioId`.
+     2. `$facet`: מריץ שני חישובים במעבר אחד על הנתונים:
+        - `totals`: `$group` שמסכם `totalFees` ו-`totalRealizedPnl`.
+        - `monthly`: `$group` לפי חודש (`$dateToString: '%Y-%m'` על `executedAt`), עם `$cond` שמפריד בין `buyVolume` ל-`sellVolume`, ואז `$sort` עולה לפי חודש ו-`$project` נקי.
+
+### אימות שבוצע
+- הורץ `npm test`: **4 test suites, 12/12 tests passed** (`analytics.test.js` אימת `401` ללא טוקן, `403` למשתמש אחר, ואת מבנה ה-stages והפלט של שני ה-pipelines).
+
+### Trade-offs ונקודות כשל
+- שווי הפוזיציות (`holdingsValue`) ואחוז החשיפה (`exposurePct`) מתבססים על `avgBuyPrice` כשאין הזנת מחירי שוק חיים — לכן Unrealized PnL אמיתי דורש מחיר שוק עדכני.
+- הטסטים בודקים את מבנה ה-pipeline דרך mock ל-`.aggregate()` ולא על מסד נתונים חי.
+
+---
+
+## שלב S6 — מיקרו-שירות FastAPI וחיבור עמיד (Resilient Fallback) מהשרת
+**קומיט:** `e63f109`
+
+### קבצים שנוצרו / עודכנו
+- נוצרו: `ai-service/requirements.txt`, `ai-service/main.py`, `server/src/services/aiClient.js`, `server/src/controllers/aiController.js`, `server/src/routes/aiRoutes.js`, `server/tests/aiBrief.test.js`.
+- עודכנו: `server/src/app.js`.
+
+### מה נבנה ולמה
+1. **ארכיטקטורת התקשורת**: הלקוח לעולם לא פונה ישירות ל-`ai-service` לצורך סיכום התיק, אלא פונה אל `GET /api/ai/portfolio-brief?portfolioId=...` ב-Express. השרת אוכף `auth` ו-Ownership, שולף את סיכום התיק דרך `analyticsService`, ושולח POST אל `AI_SERVICE_URL/explain-portfolio` דרך `aiClient.js`.
+2. **עמידות לכשלים (`AbortController` + Fallback)**:
+   - ב-`aiClient.js` מוגדר timeout קצר של **`2500ms`**.
+   - אם שירות ה-Python איטי (למשל cold start ב-Render), נופל, או מחזיר שגיאת HTTP — `aiClient` לא מפיל את ה-API של Express אלא מחזיר תשובת `200` מפורשת עם `{ source: 'fallback', degraded: true, reason, highlights, disclaimer }`.
+3. **Baseline ו-Disclaimer**: כל תוצר AI כולל השוואה שקופה ל-baseline (`Buy & Hold` / ממוצע נע), פירוט מגבלות, ו-disclaimer קבוע שזה אינו ייעוץ השקעות.
+
+### אימות שבוצע
+- הורץ `npm test` ב-`server/`: **5 test suites, 16/16 tests passed** (`aiBrief.test.js` אימת `401`, `403`, תשובה תקינה מ-`ai-service`, ו-fallback מפורש בעת `AbortError` timeout).
+- אומת תחביר `ai-service/main.py` באמצעות `python3 -m py_compile`.
+
+### Trade-offs ונקודות כשל
+- בשלב זה עדיין לא הורץ `pytest` חי (הושלם בשלב S10); הבדיקה בצד Express דימתה את `global.fetch`.
+
+---
+
+## שלב S7 — דשבורד React מינימלי ו-OrderTicket עם Idempotency בצד לקוח
+**קומיט:** `984d39c`
+
+### קבצים שנוצרו / עודכנו
+- `client/package.json`, `client/vite.config.js`, `client/index.html`, `client/src/styles.css`, `client/src/api/client.js`, `client/src/pages/AuthPage.jsx`, `client/src/pages/DashboardPage.jsx`, `client/src/components/{PositionsTable,PerformanceChart,OrderTicket,WatchlistPanel,AiBriefCard}.jsx`, `client/src/App.jsx`, `client/src/main.jsx`.
+
+### מה נבנה ולמה
+1. **שכבת API אחידה (`src/api/client.js`)**: מצרפת אוטומטית `Authorization: Bearer <token>` לכל בקשה, ואם מתקבלת תשובת `401` — מוחקת את הטוקן ומעבירה את המשתמש מיד למסך ההתחברות.
+2. **איך נשמר Idempotency בצד הלקוח (`OrderTicket.jsx`)**:
+   - הטופס יוצר מפתח ייחודי (`crypto.randomUUID()`) ושומר אותו ב-`useRef`.
+   - בעת שליחת פקודה המפתח נשלח ב-Header `Idempotency-Key`.
+   - אם הבקשה נכשלת בגלל רשת והמשתמש לוחץ שוב **בלי לשנות שדות**, נשלח **אותו מפתח בדיוק** כדי שהשרת ימנע כפילות. רק אחרי הצלחה או שינוי בפרטי הפקודה נוצר מפתח חדש.
+3. **UI כהה ונקי**: כרטיסי KPI (מזומנים, שווי פוזיציות, Realized PnL), גרף Recharts חודשי, טבלת פוזיציות, רשימות מעקב וכרטיס `AiBriefCard` המציג תגית צהובה **`Fallback`** כאשר `degraded: true` ותגית ירוקה **`AI Live`** אחרת + disclaimer קבוע.
+
+### אימות שבוצע
+- הורץ `npm run build` ב-`smarttrader/client/`: **Vite v6.4.6 בנה 451 מודולים ב-721ms עם 0 שגיאות**.
+
+### Trade-offs ונקודות כשל
+- שמירת ה-JWT ב-`localStorage` פשוטה להדגמה אך פגיעה יותר ל-XSS בהשוואה ל-`HttpOnly` cookies.
+
+---
+
+## שלב S8 — AuditLog, תשתיות הרצה (`docker-compose`) והכנה להגנה
+**קומיט:** `51f7dd6`
+
+### קבצים שנוצרו / עודכנו
+- נוצרו: `server/src/models/AuditLog.js`, `server/.env.example`, `ai-service/.env.example`, `docker-compose.yml`, `docs/DEFENSE_NOTES.md`.
+- עודכנו: `server/src/controllers/authController.js`, `server/src/services/orderService.js`, `server/src/controllers/watchlistController.js`.
+
+### מה נבנה ולמה
+1. **יומן ביקורת (`AuditLog.js`)**: מתעד פעולות רגישות (`register`, `login`, `order_executed`, `watchlist_changed`) עם `actorId`, `targetType`, `targetId` ו-`metadata`. הפונקציה הסטטית `AuditLog.record()` בודקת ש-`mongoose.connection.readyState === 1` לפני כתיבה, כך שבטסטים מבודדים ללא DB היא לא תוקעת את Jest.
+2. **תבניות סביבה ו-Docker (`docker-compose.yml`)**: נוצרו `.env.example` ללא סודות אמיתיים, וקובץ `docker-compose.yml` המריץ את שלושת השירותים (`ai-service`, `server`, `client`) עם `healthcheck` ו-`depends_on: condition: service_healthy`.
+3. **מסמך הכנה להגנה (`DEFENSE_NOTES.md`)**: 6 שאלות קשות צפויות להגנה עם תשובה ממוקדת וקישור ישיר לקובץ בקוד.
+
+### אימות שבוצע
+- הורץ `npm test` ב-`smarttrader/server/` לאחר שילוב `AuditLog`: **5 test suites, 16/16 tests passed**.
+- נבדק אורך `DEFENSE_NOTES.md` (`25 שורות <= 40`).
+
+### Trade-offs ונקודות כשל
+- `docker-compose.yml` לא הורץ בפועל בסביבה המקומית (דורש Docker daemon ו-`MONGO_URI` פעיל).
+
+---
+
+## שלב S9 — Time Series (`PriceHistory`), חדשות (`News`), Socket.io ו-`node-cron`
+**קומיט:** `ae92df5`
+
+### קבצים שנוצרו / עודכנו
+- נוצרו: `server/src/models/PriceHistory.js`, `server/src/models/News.js`, `server/src/server.js`, `server/src/controllers/marketController.js`, `server/src/routes/marketRoutes.js`, `server/tests/marketAlerts.test.js`.
+- עודכנו: `server/package.json`, `server/src/models/Watchlist.js`, `server/src/controllers/watchlistController.js`, `server/src/sockets/priceSocket.js`, `server/src/jobs/alertJob.js`, `server/src/app.js`.
+
+### מה נבנה ולמה
+1. **MongoDB Time Series Collection (`PriceHistory.js`)**: הוגדר עם `collection: 'priceHistory'` ו-`timeseries: { timeField: 'timestamp', metaField: 'symbol', granularity: 'hours' }`. הסיבה: דחיסה יעילה ושליפת נרות OHLCV מהירה לפי סימול וטווח זמנים.
+2. **מודל חדשות (`News.js`)**: שומר כותרת, תקציר, מקור, URL, תאריך פרסום וציוני סנטימנט (`sentimentLabel`: `positive`/`negative`/`neutral`, `sentimentScore`: `-1` עד `1`).
+3. **זרימת Socket.io ו-`node-cron` (`server.js`, `priceSocket.js`, `alertJob.js`)**:
+   - `server.js` עוטף את `app` ב-`http.createServer(app)` ומחבר אליו `socket.io`.
+   - `priceSocket.js` אוסף את כל הסימולים הפעילים מתוך `Watchlist` ו-`Position`, משדר עדכוני `price:update` (paper market stream) ושומר דגימות ב-`PriceHistory`.
+   - `alertJob.js` רץ דרך `node-cron` (ברירת מחדל כל דקה `* * * * *` או `ALERT_CRON`), בודק עבור כל פריט `active` ב-Watchlist האם נחצה `targetHigh`, `targetLow` או `abnormalMovePct`, מעדכן `triggeredAt` ו-`status: 'triggered'`, ומשדר התראת `alert:triggered` ב-Socket.io.
+4. **נתיבים חדשים**: `GET /api/market/history?symbol=...` ו-`GET /api/news?symbol=...`.
+
+### אימות שבוצע
+- הורץ `npm test` ב-`smarttrader/server/`: **6 test suites, 20/20 tests passed** (`marketAlerts.test.js` אימת את הגדרות ה-Time Series, את שליפת `/api/market/history` ו-`/api/news`, ואת הפעלת ההתראה + שמירה + שידור `alert:triggered` ב-`checkPriceAlerts`).
+
+### Trade-offs ונקודות כשל
+- מחירי ה-stream מדומים (random walk) לצורך paper trading ולא מחוברים לספק בורסה חיצוני.
+
+---
+
+## שלב S10 — מימוש מלא של 6 רכיבי ה-AI/ML/LLM ומדדי הערכה
+**קומיט:** `4ef772d`
+
+### קבצים שנוצרו / עודכנו
+- נוצרו: `ai-service/services/{__init__,sentiment,forecasting,anomalies,portfolio_opt,risk_profile,assistant}.py`, `ai-service/tests/test_ai_endpoints.py`.
+- עודכנו: `ai-service/requirements.txt`, `ai-service/main.py`.
+
+### מה נבנה ולמה
+1. **ניתוח סנטימנט פיננסי (`POST /sentiment/analyze` — `services/sentiment.py`)**:
+   - מנסה לטעון `ProsusAI/finbert` מ-HuggingFace כאשר `ENABLE_FINBERT=true`.
+   - **Fallback מקומי ברור**: אם אין משקלים/זיכרון/חיבור, עובר אוטומטית ללקסיקון פיננסי מקומי ומחזיר `fallback: true` עם הסבר מפורש.
+2. **חיזוי כיוון ו-Backtesting (`POST /forecast` — `services/forecasting.py`)**:
+   - מודל `XGBClassifier` (עם fallback ל-`GradientBoostingClassifier` אם `xgboost` לא זמין) על פיצ'רים היסטוריים (תשואה קודמת, ממוצע וסטיית תקן נעים, מומנטום).
+   - **איך עובד Walk-Forward Validation**: במקום פיצול אקראי שגורם ל-data leakage מהעתיד, המודל מאומן בכל צעד `idx` אך ורק על העבר (`X[:idx], y[:idx]`) ונבחן על הצעד הבא (`X[idx]`).
+   - **מדדי הערכה**:
+     - `directional_accuracy`: אחוז הצעדים שבהם כיוון העלייה/ירידה נחזה נכון (`correct / eval_steps`).
+     - `strategy_return_pct` מול `buy_and_hold_return_pct`: חישוב תשואה מצטברת **כולל ניכוי עמלות** (`turnover * fee_rate` בכל שינוי פוזיציה).
+     - `sharpe_ratio`: מחושב שנתית לפי `(mean(returns) / std(returns)) * sqrt(252)`.
+     - שדה `limitations` מפורש שמבהיר את מגבלות החיזוי (חוסר ידיעה על אירועי מאקרו, שונות גבוהה בחלון קצר, התעלמות מ-slippage).
+3. **זיהוי חריגות (`POST /anomalies/detect` — `services/anomalies.py`)**:
+   - מבוסס `IsolationForest` של scikit-learn על `(price_change_pct, volume)`, מחזיר הסבר טקסטואלי לכל חריגה (קפיצת מחיר / זינוק נפח / שניהם) ומדדי **`precision` ו-`recall`** (`sklearn.metrics`) על תוויות שנשלחו או על סט בדיקה סינתטי דטרמיניסטי.
+4. **אופטימיזציית תיק מרקוביץ' (`POST /portfolio/optimize` — `services/portfolio_opt.py`)**:
+   - מחשב משקלים אופטימליים ל-`max_sharpe` או `min_variance` באמצעות `scipy.optimize.minimize` (SLSQP תחת אילוץ שסכום המשקלים הוא 1 וכל משקל בין 0 ל-1), ומקבץ מניות בעלות מתאם גבוה (`corr >= 0.7`) לאשכולות (`correlation_clusters`).
+5. **סיווג פרופיל סיכון (`POST /risk-profile/classify` — `services/risk_profile.py`)**:
+   - ניקוד שקוף (0–100) לפי אופק השקעה, סבילות לירידה (drawdown), ניסיון ומטרה → סיווג ל-`conservative` / `moderate` / `aggressive`.
+6. **עוזר פיננסי עם RAG (`POST /assistant/chat` — `services/assistant.py`)**:
+   - שולף מידע רלוונטי מתוך נתוני התיק, החדשות ומילון המונחים (glossary) שהועברו, בונה תשובה הנשענת **אך ורק על הנתונים האמיתיים** (ללא הזיות של מספרים), ומוסיף legal disclaimer קבוע.
+
+### אימות שבוצע
+- הורץ `PYTHONPATH=. .venv/bin/pytest -v` ב-`smarttrader/ai-service/`: **7/7 tests passed** (בדיקה נפרדת לכל אחד מ-6 ה-endpoints + `/health`).
+
+### Trade-offs ונקודות כשל
+- FinBERT דורש `transformers` + `torch` והורדת משקלים כבדים, ולכן ברירת המחדל בסביבה הקלה היא ה-fallback הלקסיקלי.
+- העוזר משתמש בשליפה לקסיקלית דטרמיניסטית (ללא קריאה ל-LLM בתשלום) כדי להבטיח אפס הזיות וזמינות מקומית מלאה.
+
+---
+
+## שלב S11 — השלמת Frontend: Redux Toolkit, גרפי נרות, מרכז חדשות וצ'אט AI
+**קומיט:** `87eae69`
+
+### קבצים שנוצרו / עודכנו
+- נוצרו: `client/src/store/{index,authSlice,portfoliosSlice,marketSlice,watchlistsSlice,newsSlice}.js`, `client/src/api/socket.js`, `client/src/components/{CandlestickChart,RiskProfileQuiz,OptimizationCard,NewsCenter,AssistantChat,TaxSummaryCard}.jsx`.
+- עודכנו: `client/package.json`, `client/src/api/client.js`, `client/src/styles.css`, `client/src/main.jsx`, `client/src/App.jsx`, `client/src/pages/DashboardPage.jsx`.
+
+### מה נבנה ולמה
+1. **ניהול State מרכזי עם Redux Toolkit (`src/store/`)**:
+   - הוגדר `configureStore` ב-`src/store/index.js` וחובר דרך `<Provider>` ב-`main.jsx`.
+   - 5 slices ייעודיים: `auth` (התחברות ופרופיל סיכון), `portfolios` (תיקים, פוזיציות, KPI ו-brief), `market` (מחירים חיים מ-Socket.io והיסטוריית נרות), `watchlists` (רשימות מעקב והתראות חיות), ו-`news`.
+2. **חיבור Socket.io בזמן אמת (`src/api/socket.js`)**:
+   - מאזין ל-`price:update` (מעדכן את ה-store ואת תגית המחיר החי בגרף ובחישוב Unrealized PnL) ול-`alert:triggered` (מציג באנר התראה קופץ הניתן לסגירה בראש הדשבורד).
+3. **גרף נרות ואינדיקטורים (`CandlestickChart.jsx`)**:
+   - מבוסס **TradingView Lightweight Charts (v4.2.3)**, מציג נרות OHLC מ-`/api/market/history` יחד עם קו אינדיקטור טכני **SMA(5)**.
+4. **פאנלים חדשים והצגת ה-Disclaimer**:
+   - `RiskProfileQuiz`: שולח שאלון ל-`/risk-profile/classify` ומעדכן את `auth.riskProfile` ב-Redux.
+   - `OptimizationCard`: מריץ אופטימיזציית מרקוביץ' ומציג משקלים ואשכולות קורלציה.
+   - `NewsCenter`: מציג חדשות עם תגית sentiment צבעונית (`positive`/`negative`/`neutral`).
+   - `AssistantChat`: צ'אט מול `/assistant/chat` המציג מקורות (`Sources`) ו**שורת Disclaimer משפטית קבועה וגלויה** בתחתית הכרטיס (בנוסף ל-disclaimer הקבוע ב-`AiBriefCard`).
+   - `TaxSummaryCard`: משווה יתרות מזומן בין תיקים ומציג Realized PnL, הערכת Unrealized PnL ועמלות שנתיות.
+
+### אימות שבוצע
+- הורץ `npm run build` ב-`smarttrader/client/`: **Vite v6.4.6 בנה 506 מודולים ב-847ms עם 0 שגיאות**.
+
+### Trade-offs ונקודות כשל
+- קריאות השאלון, האופטימיזציה והצ'אט פונות ישירות ל-`VITE_AI_URL` (בפרודקשן מומלץ להעביר את כולן דרך Express כ-API Gateway אחיד עם CORS ו-Auth).
+- גודל ה-bundle הממוזער הוא ~799 kB (עקב Recharts + Lightweight Charts + Socket.io) וניתן להקטין אותו בהמשך באמצעות code-splitting.

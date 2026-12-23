@@ -1,4 +1,5 @@
 const Watchlist = require('../models/Watchlist');
+const AuditLog = require('../models/AuditLog');
 
 function normalizeSymbols(symbols = []) {
   return symbols.map((item) => ({
@@ -42,6 +43,14 @@ async function createWatchlist(req, res, next) {
       symbols: Array.isArray(symbols) ? normalizeSymbols(symbols) : [],
     });
 
+    await AuditLog.record({
+      actorId: req.user.id,
+      action: 'watchlist_changed',
+      targetType: 'Watchlist',
+      targetId: String(watchlist._id),
+      metadata: { operation: 'create', name: watchlist.name },
+    });
+
     return res.status(201).json(watchlist);
   } catch (err) {
     return next(err);
@@ -70,6 +79,13 @@ async function updateWatchlist(req, res, next) {
     }
 
     await access.watchlist.save();
+    await AuditLog.record({
+      actorId: req.user.id,
+      action: 'watchlist_changed',
+      targetType: 'Watchlist',
+      targetId: String(access.watchlist._id),
+      metadata: { operation: 'update', name: access.watchlist.name },
+    });
     return res.status(200).json(access.watchlist);
   } catch (err) {
     return next(err);
@@ -84,6 +100,13 @@ async function deleteWatchlist(req, res, next) {
     }
 
     await Watchlist.deleteOne({ _id: access.watchlist._id });
+    await AuditLog.record({
+      actorId: req.user.id,
+      action: 'watchlist_changed',
+      targetType: 'Watchlist',
+      targetId: String(access.watchlist._id),
+      metadata: { operation: 'delete' },
+    });
     return res.status(204).send();
   } catch (err) {
     return next(err);

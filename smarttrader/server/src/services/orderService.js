@@ -2,6 +2,7 @@ const Portfolio = require('../models/Portfolio');
 const Position = require('../models/Position');
 const Order = require('../models/Order');
 const Transaction = require('../models/Transaction');
+const AuditLog = require('../models/AuditLog');
 
 function httpError(status, message) {
   const err = new Error(message);
@@ -103,6 +104,14 @@ async function executeOrder({ userId, role, portfolioId, payload, idempotencyKey
     fee,
     realizedPnl,
     executedAt: new Date(),
+  });
+
+  await AuditLog.record({
+    actorId: userId,
+    action: 'order_executed',
+    targetType: 'Order',
+    targetId: String(order._id),
+    metadata: { portfolioId: String(portfolioId), symbol, side, quantity, price },
   });
 
   return { replayed: false, order, transaction, position, portfolio };

@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Portfolio = require('../models/Portfolio');
+const AuditLog = require('../models/AuditLog');
 
 function signToken(user) {
   return jwt.sign(
@@ -45,6 +46,14 @@ async function register(req, res, next) {
       name: 'Main Portfolio',
     });
 
+    await AuditLog.record({
+      actorId: user._id,
+      action: 'register',
+      targetType: 'User',
+      targetId: String(user._id),
+      metadata: { email: user.email, portfolioId: String(portfolio._id) },
+    });
+
     const token = signToken(user);
     return res.status(201).json({
       token,
@@ -84,6 +93,14 @@ async function login(req, res, next) {
     }
 
     const token = signToken(user);
+    await AuditLog.record({
+      actorId: user._id,
+      action: 'login',
+      targetType: 'User',
+      targetId: String(user._id),
+      metadata: { email: user.email },
+    });
+
     return res.status(200).json({
       token,
       user: sanitizeUser(user),

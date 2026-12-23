@@ -6,7 +6,9 @@ function normalizeSymbols(symbols = []) {
     symbol: String(item.symbol || '').trim().toUpperCase(),
     targetHigh: item.targetHigh ?? null,
     targetLow: item.targetLow ?? null,
+    abnormalMovePct: item.abnormalMovePct ?? null,
     triggeredAt: item.triggeredAt ?? null,
+    status: item.status || 'active',
   }));
 }
 

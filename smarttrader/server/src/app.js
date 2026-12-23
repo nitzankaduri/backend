@@ -6,6 +6,7 @@ const orderRoutes = require('./routes/orderRoutes');
 const watchlistRoutes = require('./routes/watchlistRoutes');
 const analyticsRoutes = require('./routes/analyticsRoutes');
 const aiRoutes = require('./routes/aiRoutes');
+const marketRoutes = require('./routes/marketRoutes');
 const errorHandler = require('./middlewares/errorHandler');
 
 const app = express();
@@ -23,6 +24,7 @@ app.use('/api/analytics', analyticsRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api', positionRoutes);
 app.use('/api', orderRoutes);
+app.use('/api', marketRoutes);
 
 app.use(errorHandler);
 

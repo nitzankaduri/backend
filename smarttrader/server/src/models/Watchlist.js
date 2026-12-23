@@ -18,9 +18,19 @@ const watchedSymbolSchema = new mongoose.Schema(
       default: null,
       min: 0,
     },
+    abnormalMovePct: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
     triggeredAt: {
       type: Date,
       default: null,
+    },
+    status: {
+      type: String,
+      enum: ['active', 'triggered', 'paused'],
+      default: 'active',
     },
   },
   { _id: false }
